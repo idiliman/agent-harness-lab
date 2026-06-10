@@ -27,4 +27,18 @@ describe("TraceRepository", () => {
       new Date(events[1]!.timestamp).getTime(),
     ).toBeGreaterThanOrEqual(new Date(events[0]!.timestamp).getTime());
   });
+
+  it("applies TTL to Trace keys on append", async () => {
+    const redis = createMemoryRedis();
+    const repository = new TraceRepository(redis, USER_PREFIX, 60);
+
+    await repository.append(CONVERSATION_ID, {
+      type: "llm_call",
+      payload: { model: "openai/gpt-4o-mini", agentId: "agent-1" },
+    });
+
+    const ttl = await repository.ttl(CONVERSATION_ID);
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(60);
+  });
 });

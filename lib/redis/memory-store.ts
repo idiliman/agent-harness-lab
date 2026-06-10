@@ -2,6 +2,8 @@ export type MemoryRedis = {
   get: (key: string) => Promise<string | null>;
   set: (key: string, value: string) => Promise<"OK">;
   del: (...keys: string[]) => Promise<number>;
+  expire: (key: string, seconds: number) => Promise<number>;
+  ttl: (key: string) => Promise<number>;
   sadd: (key: string, ...members: string[]) => Promise<number>;
   smembers: (key: string) => Promise<string[]>;
   srem: (key: string, ...members: string[]) => Promise<number>;
@@ -9,18 +11,55 @@ export type MemoryRedis = {
   lrange: (key: string, start: number, stop: number) => Promise<string[]>;
 };
 
+type ExpiringEntry = {
+  value: string;
+  expiresAt: number | null;
+};
+
 export function createMemoryRedis(): MemoryRedis {
-  const strings = new Map<string, string>();
+  const strings = new Map<string, ExpiringEntry>();
   const sets = new Map<string, Set<string>>();
   const lists = new Map<string, string[]>();
 
+  function isExpired(entry: ExpiringEntry | undefined): boolean {
+    return entry?.expiresAt != null && entry.expiresAt <= Date.now();
+  }
+
+  function getEntry(key: string): ExpiringEntry | undefined {
+    const entry = strings.get(key);
+    if (isExpired(entry)) {
+      strings.delete(key);
+      return undefined;
+    }
+    return entry;
+  }
+
   return {
     async get(key) {
-      return strings.get(key) ?? null;
+      return getEntry(key)?.value ?? null;
     },
     async set(key, value) {
-      strings.set(key, value);
+      strings.set(key, { value, expiresAt: null });
       return "OK";
+    },
+    async expire(key, seconds) {
+      const entry = getEntry(key);
+      if (!entry) {
+        return 0;
+      }
+      entry.expiresAt = Date.now() + seconds * 1000;
+      strings.set(key, entry);
+      return 1;
+    },
+    async ttl(key) {
+      const entry = getEntry(key);
+      if (!entry) {
+        return -2;
+      }
+      if (entry.expiresAt == null) {
+        return -1;
+      }
+      return Math.max(0, Math.ceil((entry.expiresAt - Date.now()) / 1000));
     },
     async del(...keys) {
       let removed = 0;

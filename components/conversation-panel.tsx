@@ -3,6 +3,7 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useEffect, useMemo, useState, useTransition } from "react";
+import { TraceTimeline } from "@/components/trace-timeline";
 
 type ConversationSummary = {
   id: string;
@@ -116,7 +117,7 @@ export function ConversationPanel({
   }
 
   return (
-    <section className="flex h-80 flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+    <section className="flex min-h-80 flex-col border-t border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
       <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.2em] text-zinc-500">
@@ -199,6 +200,12 @@ export function ConversationPanel({
           Send
         </button>
       </form>
+
+      <TraceTimeline
+        conversationId={activeConversationId}
+        agentLabels={agentLabels}
+        refreshKey={messages.length}
+      />
     </section>
   );
 }

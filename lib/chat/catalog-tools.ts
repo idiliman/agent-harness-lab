@@ -11,7 +11,6 @@ function safeEvaluate(expression: string): number | null {
   }
 
   try {
-    // eslint-disable-next-line no-new-func
     const result = Function(`"use strict"; return (${sanitized})`)();
     return typeof result === "number" && Number.isFinite(result) ? result : null;
   } catch {
