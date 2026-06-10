@@ -7,77 +7,110 @@ import {
   evaluateGuardrails,
   formatGuardrailBlockMessage,
 } from "./evaluate";
+import { evaluateLlmJudgeGuardrail } from "./llm-judge-evaluate";
+import { createGatewayLlmJudgeRunner } from "./llm-judge-runner";
+import type { LlmJudgeRunner } from "./llm-judge";
 import type { GuardrailMatch } from "./types";
 
-export async function blockOnInputGuardrail(input: {
+type GuardrailContext = {
   conversationId: string;
-  userMessage: string;
   agent: AgentGraphNode;
   transcript: ChatMessage[];
   conversations: ConversationRepository;
   trace: TraceRepository;
-}): Promise<{ assistantMessage: ChatMessage; activeAgentId: string } | null> {
-  const match = evaluateGuardrails(
+  runJudge?: LlmJudgeRunner;
+};
+
+export async function blockOnInputGuardrail(
+  input: GuardrailContext & { userMessage: string },
+): Promise<{ assistantMessage: ChatMessage; activeAgentId: string } | null> {
+  const runJudge = input.runJudge ?? createGatewayLlmJudgeRunner();
+
+  const ruleMatch = evaluateGuardrails(
     input.userMessage,
     input.agent.data.guardrails.input,
   );
-
-  if (!match) {
-    return null;
+  if (ruleMatch) {
+    return blockWithGuardrailHit({
+      ...input,
+      match: ruleMatch,
+      phase: "input",
+      content: input.userMessage,
+      judge: "rule",
+    });
   }
 
-  return blockWithGuardrailHit({
-    ...input,
-    match,
-    phase: "input",
+  const judgeMatch = await evaluateLlmJudgeGuardrail({
     content: input.userMessage,
+    phase: "input",
+    config: input.agent.data.guardrails.llmJudge,
+    runJudge,
   });
+  if (judgeMatch) {
+    return blockWithGuardrailHit({
+      ...input,
+      match: judgeMatch,
+      phase: "input",
+      content: input.userMessage,
+      judge: "llm",
+    });
+  }
+
+  return null;
 }
 
-export async function blockOnOutputGuardrail(input: {
-  conversationId: string;
-  responseText: string;
-  agent: AgentGraphNode;
-  transcript: ChatMessage[];
-  conversations: ConversationRepository;
-  trace: TraceRepository;
-}): Promise<{ assistantMessage: ChatMessage; activeAgentId: string } | null> {
-  const match = evaluateGuardrails(
+export async function blockOnOutputGuardrail(
+  input: GuardrailContext & { responseText: string },
+): Promise<{ assistantMessage: ChatMessage; activeAgentId: string } | null> {
+  const runJudge = input.runJudge ?? createGatewayLlmJudgeRunner();
+
+  const ruleMatch = evaluateGuardrails(
     input.responseText,
     input.agent.data.guardrails.output,
   );
-
-  if (!match) {
-    return null;
+  if (ruleMatch) {
+    return blockWithGuardrailHit({
+      ...input,
+      match: ruleMatch,
+      phase: "output",
+      content: input.responseText,
+      judge: "rule",
+    });
   }
 
-  return blockWithGuardrailHit({
-    conversationId: input.conversationId,
-    agent: input.agent,
-    transcript: input.transcript,
-    conversations: input.conversations,
-    trace: input.trace,
-    match,
-    phase: "output",
+  const judgeMatch = await evaluateLlmJudgeGuardrail({
     content: input.responseText,
+    phase: "output",
+    config: input.agent.data.guardrails.llmJudge,
+    runJudge,
   });
+  if (judgeMatch) {
+    return blockWithGuardrailHit({
+      ...input,
+      match: judgeMatch,
+      phase: "output",
+      content: input.responseText,
+      judge: "llm",
+    });
+  }
+
+  return null;
 }
 
-async function blockWithGuardrailHit(input: {
-  conversationId: string;
-  agent: AgentGraphNode;
-  transcript: ChatMessage[];
-  conversations: ConversationRepository;
-  trace: TraceRepository;
-  match: GuardrailMatch;
-  phase: "input" | "output";
-  content: string;
-}): Promise<{ assistantMessage: ChatMessage; activeAgentId: string }> {
+async function blockWithGuardrailHit(
+  input: GuardrailContext & {
+    match: GuardrailMatch;
+    phase: "input" | "output";
+    content: string;
+    judge: "rule" | "llm";
+  },
+): Promise<{ assistantMessage: ChatMessage; activeAgentId: string }> {
   await input.trace.append(input.conversationId, {
     type: "guardrail_hit",
     payload: {
       agentId: input.agent.id,
       phase: input.phase,
+      judge: input.judge,
       ruleId: input.match.ruleId,
       pattern: input.match.pattern,
       message: input.match.message,
