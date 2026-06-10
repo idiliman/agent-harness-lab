@@ -39,6 +39,20 @@ describe("SessionRepository", () => {
     expect(sessions).toEqual([second, first]);
   });
 
+  it("updates Session metadata such as entryAgentId", async () => {
+    const redis = createMemoryRedis();
+    const repository = new SessionRepository(redis, USER_PREFIX);
+    const session = await repository.create({ name: "Workspace" });
+    const agentId = "agent-123";
+
+    const updated = await repository.update(session.id, {
+      entryAgentId: agentId,
+    });
+
+    expect(updated?.entryAgentId).toBe(agentId);
+    expect((await repository.getById(session.id))?.entryAgentId).toBe(agentId);
+  });
+
   it("deletes a Session and removes it from the index", async () => {
     const redis = createMemoryRedis();
     const repository = new SessionRepository(redis, USER_PREFIX);

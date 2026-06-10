@@ -1,0 +1,42 @@
+export type ToolToggles = {
+  webSearch: boolean;
+  httpFetch: boolean;
+  calculator: boolean;
+};
+
+export type AgentNodeData = {
+  label: string;
+  prompt: string;
+  model: string;
+  tools: ToolToggles;
+  stepLimit: number;
+  isEntryAgent?: boolean;
+};
+
+export type AgentGraphNode = {
+  id: string;
+  type: "agent";
+  position: { x: number; y: number };
+  data: AgentNodeData;
+};
+
+export type HandoffGraphEdge = {
+  id: string;
+  source: string;
+  target: string;
+  type: "handoff";
+};
+
+export type SessionGraph = {
+  nodes: AgentGraphNode[];
+  edges: HandoffGraphEdge[];
+};
+
+export const DEFAULT_MODEL = "openai/gpt-4o-mini";
+
+export const GATEWAY_MODELS = [
+  "openai/gpt-4o-mini",
+  "openai/gpt-4o",
+  "anthropic/claude-sonnet-4-20250514",
+  "google/gemini-2.0-flash",
+] as const;

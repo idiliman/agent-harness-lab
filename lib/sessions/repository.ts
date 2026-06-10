@@ -60,6 +60,24 @@ export class SessionRepository {
     return JSON.parse(raw) as Session;
   }
 
+  async update(
+    sessionId: string,
+    patch: Partial<Pick<Session, "name" | "entryAgentId">>,
+  ): Promise<Session | null> {
+    const session = await this.getById(sessionId);
+    if (!session) {
+      return null;
+    }
+
+    const updated: Session = { ...session, ...patch };
+    await this.redis.set(
+      sessionKey(this.userPrefix, sessionId),
+      JSON.stringify(updated),
+    );
+
+    return updated;
+  }
+
   async delete(sessionId: string): Promise<void> {
     await this.redis.srem(sessionIndexKey(this.userPrefix), sessionId);
     await this.redis.del(sessionKey(this.userPrefix, sessionId));

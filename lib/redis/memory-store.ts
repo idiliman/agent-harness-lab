@@ -5,11 +5,14 @@ export type MemoryRedis = {
   sadd: (key: string, ...members: string[]) => Promise<number>;
   smembers: (key: string) => Promise<string[]>;
   srem: (key: string, ...members: string[]) => Promise<number>;
+  lpush: (key: string, ...values: string[]) => Promise<number>;
+  lrange: (key: string, start: number, stop: number) => Promise<string[]>;
 };
 
 export function createMemoryRedis(): MemoryRedis {
   const strings = new Map<string, string>();
   const sets = new Map<string, Set<string>>();
+  const lists = new Map<string, string[]>();
 
   return {
     async get(key) {
@@ -26,6 +29,9 @@ export function createMemoryRedis(): MemoryRedis {
           removed += 1;
         }
         if (sets.delete(key)) {
+          removed += 1;
+        }
+        if (lists.delete(key)) {
           removed += 1;
         }
       }
@@ -62,6 +68,16 @@ export function createMemoryRedis(): MemoryRedis {
         sets.delete(key);
       }
       return removed;
+    },
+    async lpush(key, ...values) {
+      const list = lists.get(key) ?? [];
+      lists.set(key, [...values, ...list]);
+      return values.length;
+    },
+    async lrange(key, start, stop) {
+      const list = lists.get(key) ?? [];
+      const end = stop < 0 ? list.length + stop + 1 : stop + 1;
+      return list.slice(start, end);
     },
   };
 }

@@ -16,3 +16,32 @@ export function sessionIndexKey(userPrefix: string): string {
 export function sessionKey(userPrefix: string, sessionId: string): string {
   return `${userPrefix}:session:${sessionId}`;
 }
+
+export function sessionGraphKey(userPrefix: string, sessionId: string): string {
+  return `${userPrefix}:session:${sessionId}:graph`;
+}
+
+export function sessionConversationsKey(
+  userPrefix: string,
+  sessionId: string,
+): string {
+  return `${userPrefix}:session:${sessionId}:conversations`;
+}
+
+export function conversationKey(userPrefix: string, conversationId: string): string {
+  return `${userPrefix}:conv:${conversationId}`;
+}
+
+export function conversationMessagesKey(
+  userPrefix: string,
+  conversationId: string,
+): string {
+  return `${userPrefix}:conv:${conversationId}:messages`;
+}
+
+export function conversationTraceKey(
+  userPrefix: string,
+  conversationId: string,
+): string {
+  return `${userPrefix}:conv:${conversationId}:trace`;
+}
