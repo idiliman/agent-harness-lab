@@ -4,6 +4,8 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { TraceTimeline } from "@/components/trace-timeline";
+import type { CanvasStreamMetadata } from "@/lib/canvas/observability";
+import { aggregateTokenCounts } from "@/lib/canvas/observability";
 
 type ConversationSummary = {
   id: string;
@@ -14,6 +16,9 @@ type ConversationSummary = {
 type ConversationPanelProps = {
   sessionId: string;
   agentLabels: Record<string, string>;
+  onCanvasMetadata?: (metadata: CanvasStreamMetadata) => void;
+  onTraceLoaded?: (events: Array<{ type: string; payload: Record<string, unknown> }>) => void;
+  onReplayStep?: (metadata: CanvasStreamMetadata) => void;
 };
 
 async function fetchConversations(
@@ -33,6 +38,9 @@ async function fetchConversations(
 export function ConversationPanel({
   sessionId,
   agentLabels,
+  onCanvasMetadata,
+  onTraceLoaded,
+  onReplayStep,
 }: ConversationPanelProps) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<
@@ -54,6 +62,31 @@ export function ConversationPanel({
   const { messages, sendMessage, status } = useChat({
     id: activeConversationId ?? "inactive",
     transport,
+    onData: (part) => {
+      if (part.type === "data-canvas") {
+        onCanvasMetadata?.(part.data as CanvasStreamMetadata);
+      }
+    },
+    onFinish: async () => {
+      if (!activeConversationId) {
+        return;
+      }
+
+      const response = await fetch(`/api/conversations/${activeConversationId}/trace`);
+      if (!response.ok) {
+        return;
+      }
+
+      const data = (await response.json()) as {
+        events: Array<{ type: string; payload: Record<string, unknown> }>;
+      };
+      onTraceLoaded?.(data.events);
+      onCanvasMetadata?.({
+        type: "run_complete",
+        tokenCounts: aggregateTokenCounts(data.events),
+        activeAgentId: activeConversation?.currentAgentId ?? undefined,
+      });
+    },
   });
 
   const activeConversation = conversations.find(
@@ -205,6 +238,7 @@ export function ConversationPanel({
         conversationId={activeConversationId}
         agentLabels={agentLabels}
         refreshKey={messages.length}
+        onReplayStep={onReplayStep}
       />
     </section>
   );

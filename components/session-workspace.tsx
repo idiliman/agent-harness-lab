@@ -24,6 +24,8 @@ import { createAgentNode } from "@/lib/graph/defaults";
 import { applyEntryAgentMarker } from "@/lib/graph/entry-agent";
 import { fetchSessionGraph, saveSessionGraph } from "@/lib/graph/api";
 import type { AgentGraphNode, HandoffGraphEdge, SessionGraph } from "@/lib/graph/types";
+import type { CanvasStreamMetadata } from "@/lib/canvas/observability";
+import { findHandoffEdgeId } from "@/lib/canvas/observability";
 
 const nodeTypes = { agent: AgentNode };
 
@@ -91,7 +93,12 @@ export function SessionWorkspace({
     "idle",
   );
   const [loading, setLoading] = useState(true);
+  const [activeAgentId, setActiveAgentId] = useState<string | null>(null);
+  const [animatingEdgeIds, setAnimatingEdgeIds] = useState<string[]>([]);
+  const [tokenCounts, setTokenCounts] = useState<Record<string, number>>({});
+  const [replayAgentId, setReplayAgentId] = useState<string | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const animationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const selectedEdge = useMemo(
     () => edges.find((edge) => edge.id === selectedEdgeId) ?? null,
@@ -278,6 +285,98 @@ export function SessionWorkspace({
     [nodes],
   );
 
+  const displayNodes = useMemo(
+    () =>
+      nodes.map((node) => ({
+        ...node,
+        data: {
+          ...(node.data as AgentGraphNode["data"]),
+          runtime: {
+            isActive: node.id === activeAgentId,
+            isReplayActive: node.id === replayAgentId,
+            tokenCount: tokenCounts[node.id],
+          },
+        },
+      })),
+    [nodes, activeAgentId, replayAgentId, tokenCounts],
+  );
+
+  const displayEdges = useMemo(
+    () =>
+      edges.map((edge) => ({
+        ...edge,
+        animated: animatingEdgeIds.includes(edge.id),
+        style: animatingEdgeIds.includes(edge.id)
+          ? { stroke: "#0284c7", strokeWidth: 2 }
+          : undefined,
+      })),
+    [edges, animatingEdgeIds],
+  );
+
+  function handleCanvasMetadata(metadata: CanvasStreamMetadata) {
+    if (metadata.type === "active_agent" && metadata.activeAgentId) {
+      setActiveAgentId(metadata.activeAgentId);
+      setReplayAgentId(null);
+    }
+
+    if (metadata.type === "handoff" && metadata.handoff) {
+      const edgeId =
+        metadata.handoff.edgeId ??
+        findHandoffEdgeId(
+          edges.map((edge) => ({
+            id: edge.id,
+            source: edge.source,
+            target: edge.target,
+          })),
+          metadata.handoff,
+        );
+
+      if (edgeId) {
+        setAnimatingEdgeIds([edgeId]);
+        if (animationTimer.current) {
+          clearTimeout(animationTimer.current);
+        }
+        animationTimer.current = setTimeout(() => {
+          setAnimatingEdgeIds([]);
+        }, 1500);
+      }
+
+      setActiveAgentId(metadata.handoff.toAgentId);
+    }
+
+    if (metadata.type === "run_complete") {
+      if (metadata.activeAgentId) {
+        setActiveAgentId(metadata.activeAgentId);
+      }
+      if (metadata.tokenCounts) {
+        setTokenCounts(metadata.tokenCounts);
+      }
+    }
+  }
+
+  function handleTraceLoaded(
+    events: Array<{ type: string; payload: Record<string, unknown> }>,
+  ) {
+    const handoffs = events.filter((event) => event.type === "handoff");
+    if (handoffs.length > 0) {
+      const last = handoffs[handoffs.length - 1];
+      setActiveAgentId(String(last?.payload.toAgentId ?? ""));
+    }
+  }
+
+  function handleReplayStep(metadata: CanvasStreamMetadata) {
+    if (metadata.type === "handoff" && metadata.handoff) {
+      setReplayAgentId(metadata.handoff.toAgentId);
+      handleCanvasMetadata(metadata);
+      return;
+    }
+
+    if (metadata.type === "active_agent" && metadata.activeAgentId) {
+      setReplayAgentId(metadata.activeAgentId);
+      setActiveAgentId(metadata.activeAgentId);
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-zinc-500">
@@ -320,8 +419,8 @@ export function SessionWorkspace({
       <div className="flex min-h-0 flex-1">
         <div className="min-h-0 flex-1">
           <ReactFlow
-            nodes={nodes}
-            edges={edges}
+            nodes={displayNodes}
+            edges={displayEdges}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
@@ -372,7 +471,13 @@ export function SessionWorkspace({
         ) : null}
       </div>
 
-      <ConversationPanel sessionId={sessionId} agentLabels={agentLabels} />
+      <ConversationPanel
+        sessionId={sessionId}
+        agentLabels={agentLabels}
+        onCanvasMetadata={handleCanvasMetadata}
+        onTraceLoaded={handleTraceLoaded}
+        onReplayStep={handleReplayStep}
+      />
     </div>
   );
 }

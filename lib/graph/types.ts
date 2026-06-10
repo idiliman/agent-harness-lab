@@ -17,6 +17,11 @@ export type AgentNodeData = {
   guardrails: AgentGuardrails;
   retryPolicy: RetryPolicy;
   isEntryAgent?: boolean;
+  runtime?: {
+    isActive?: boolean;
+    tokenCount?: number;
+    isReplayActive?: boolean;
+  };
 };
 
 export type AgentGraphNode = {

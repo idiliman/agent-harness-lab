@@ -52,6 +52,20 @@ export function parseHandoffTarget(toolName: string): string | null {
   return toolName.slice("handoff_to_".length);
 }
 
+export function readHandoffReason(input: unknown): string {
+  if (
+    typeof input === "object" &&
+    input !== null &&
+    "reason" in input &&
+    typeof (input as { reason: unknown }).reason === "string" &&
+    (input as { reason: string }).reason.trim()
+  ) {
+    return (input as { reason: string }).reason.trim();
+  }
+
+  return "Handoff requested";
+}
+
 export async function runBatonLoop(input: {
   conversationId: string;
   userMessage: string;
@@ -61,6 +75,12 @@ export async function runBatonLoop(input: {
   trace: TraceRepository;
   runModel: BatonModelRunner;
   limits?: HarnessLimits;
+  onActiveAgent?: (agentId: string) => void | Promise<void>;
+  onHandoff?: (event: {
+    fromAgentId: string;
+    toAgentId: string;
+    edgeId?: string;
+  }) => void | Promise<void>;
 }): Promise<{ assistantMessage: ChatMessage; activeAgentId: string }> {
   const limits = input.limits ?? DEFAULT_HARNESS_LIMITS;
   const conversation = await input.conversations.getById(input.conversationId);
@@ -82,6 +102,8 @@ export async function runBatonLoop(input: {
   let transcript = [...existingMessages, userEntry];
   let activeAgent = input.entryAgent;
   let counters = conversation.counters;
+
+  await input.onActiveAgent?.(activeAgent.id);
 
   const inputBlock = await blockOnInputGuardrail({
     conversationId: input.conversationId,
@@ -210,7 +232,7 @@ export async function runBatonLoop(input: {
     transcript = applyContextFilter(
       transcript,
       contextFilter,
-      handoffCall.input.reason,
+      readHandoffReason(handoffCall.input),
     );
 
     counters = incrementHandoffCount(counters);
@@ -221,13 +243,20 @@ export async function runBatonLoop(input: {
       payload: {
         fromAgentId: activeAgent.id,
         toAgentId: targetAgent.id,
-        reason: handoffCall.input.reason,
+        reason: readHandoffReason(handoffCall.input),
         contextPolicy: describeContextPolicy(contextFilter),
         contextFilter: contextFilter.mode,
       },
     });
 
+    const fromAgentId = activeAgent.id;
     activeAgent = targetAgent;
+    await input.onHandoff?.({
+      fromAgentId,
+      toAgentId: targetAgent.id,
+      edgeId: handoffEdge?.id,
+    });
+    await input.onActiveAgent?.(activeAgent.id);
     await input.conversations.update(input.conversationId, {
       currentAgentId: activeAgent.id,
     });

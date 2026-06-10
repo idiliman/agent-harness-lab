@@ -13,6 +13,8 @@ import { createGatewayBatonRunner } from "@/lib/chat/handoff-tools";
 import { runBatonLoop } from "@/lib/chat/handoff-loop";
 import { runChatTurn } from "@/lib/chat/run-turn";
 import { traceCatalogToolCalls } from "@/lib/chat/trace-tool-calls";
+import { aggregateTokenCounts } from "@/lib/canvas/observability";
+import type { CanvasStreamMetadata } from "@/lib/canvas/observability";
 import { RetryExhaustedError } from "@/lib/harness/retry-policy";
 import { createConversationRepository } from "@/lib/conversations/service";
 import { createGraphRepository } from "@/lib/graph/service";
@@ -105,6 +107,10 @@ export async function POST(request: Request, context: RouteContext) {
       const stream = createUIMessageStream({
         originalMessages: uiMessages,
         execute: async ({ writer }) => {
+          const writeCanvas = (data: CanvasStreamMetadata) => {
+            writer.write({ type: "data-canvas", data });
+          };
+
           const result = await runBatonLoop({
             conversationId,
             userMessage: userText,
@@ -113,6 +119,19 @@ export async function POST(request: Request, context: RouteContext) {
             conversations,
             trace,
             runModel: createGatewayBatonRunner({ trace, conversationId }),
+            onActiveAgent: async (agentId) => {
+              writeCanvas({ type: "active_agent", activeAgentId: agentId });
+            },
+            onHandoff: async (event) => {
+              writeCanvas({ type: "handoff", handoff: event });
+            },
+          });
+
+          const events = await trace.list(conversationId);
+          writeCanvas({
+            type: "run_complete",
+            activeAgentId: result.activeAgentId,
+            tokenCounts: aggregateTokenCounts(events),
           });
 
           const textPartId = crypto.randomUUID();
