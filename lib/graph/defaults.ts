@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_GUARDRAILS } from "@/lib/guardrails/defaults";
 import type { AgentGraphNode, AgentNodeData, SessionGraph } from "./types";
 import { DEFAULT_MODEL } from "./types";
 
@@ -12,6 +13,7 @@ export function createDefaultAgentData(label = "Agent"): AgentNodeData {
       calculator: false,
     },
     stepLimit: 10,
+    guardrails: DEFAULT_AGENT_GUARDRAILS,
   };
 }
 

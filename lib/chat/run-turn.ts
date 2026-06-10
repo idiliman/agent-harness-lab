@@ -13,6 +13,7 @@ import {
 } from "@/lib/harness/limits";
 import type { AgentGraphNode } from "@/lib/graph/types";
 import type { TraceRepository } from "@/lib/trace/repository";
+import { blockOnInputGuardrail, blockOnOutputGuardrail } from "@/lib/guardrails/block";
 
 export type ChatModelRunner = (input: {
   model: string;
@@ -84,6 +85,18 @@ export async function runChatTurn(input: {
     content: message.content,
   }));
 
+  const inputBlock = await blockOnInputGuardrail({
+    conversationId: input.conversationId,
+    userMessage: input.userMessage,
+    agent: input.agent,
+    transcript: [...existingMessages, userEntry],
+    conversations: input.conversations,
+    trace: input.trace,
+  });
+  if (inputBlock) {
+    return inputBlock;
+  }
+
   const result = await input.runModel({
     model: input.agent.data.model,
     system: input.agent.data.prompt,
@@ -112,6 +125,18 @@ export async function runChatTurn(input: {
     content: result.text,
     createdAt: new Date().toISOString(),
   };
+
+  const outputBlock = await blockOnOutputGuardrail({
+    conversationId: input.conversationId,
+    responseText: result.text,
+    agent: input.agent,
+    transcript: [...existingMessages, userEntry],
+    conversations: input.conversations,
+    trace: input.trace,
+  });
+  if (outputBlock) {
+    return outputBlock;
+  }
 
   await input.conversations.saveMessages(input.conversationId, [
     ...existingMessages,

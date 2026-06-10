@@ -15,6 +15,7 @@ import {
 } from "@/lib/harness/limits";
 import type { AgentGraphNode, HandoffGraphEdge, SessionGraph } from "@/lib/graph/types";
 import type { TraceRepository } from "@/lib/trace/repository";
+import { blockOnInputGuardrail, blockOnOutputGuardrail } from "@/lib/guardrails/block";
 
 export type ModelStepResult = {
   text: string;
@@ -78,6 +79,18 @@ export async function runBatonLoop(input: {
   let activeAgent = input.entryAgent;
   let counters = conversation.counters;
 
+  const inputBlock = await blockOnInputGuardrail({
+    conversationId: input.conversationId,
+    userMessage: input.userMessage,
+    agent: input.entryAgent,
+    transcript,
+    conversations: input.conversations,
+    trace: input.trace,
+  });
+  if (inputBlock) {
+    return inputBlock;
+  }
+
   while (true) {
     const timeoutHit = checkWallClockTimeout(
       counters.runStartedAt,
@@ -139,6 +152,18 @@ export async function runBatonLoop(input: {
     );
 
     if (!handoffCall) {
+      const outputBlock = await blockOnOutputGuardrail({
+        conversationId: input.conversationId,
+        responseText: step.text,
+        agent: activeAgent,
+        transcript,
+        conversations: input.conversations,
+        trace: input.trace,
+      });
+      if (outputBlock) {
+        return outputBlock;
+      }
+
       const assistantEntry: ChatMessage = {
         id: randomUUID(),
         role: "assistant",

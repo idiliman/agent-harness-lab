@@ -1,3 +1,5 @@
+import type { AgentGuardrails } from "@/lib/guardrails/types";
+
 export type ToolToggles = {
   webSearch: boolean;
   httpFetch: boolean;
@@ -10,6 +12,7 @@ export type AgentNodeData = {
   model: string;
   tools: ToolToggles;
   stepLimit: number;
+  guardrails: AgentGuardrails;
   isEntryAgent?: boolean;
 };
 
