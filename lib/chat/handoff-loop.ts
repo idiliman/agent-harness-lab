@@ -1,6 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { ConversationRepository } from "@/lib/conversations/repository";
 import type { ChatMessage } from "@/lib/conversations/types";
+import { DEFAULT_HARNESS_LIMITS } from "@/lib/harness/defaults";
+import {
+  incrementHandoffCount,
+  incrementTokens,
+  terminateOnLimitHit,
+  type HarnessLimits,
+} from "@/lib/harness/enforce";
+import {
+  checkHandoffCap,
+  checkTokenBudget,
+  checkWallClockTimeout,
+} from "@/lib/harness/limits";
 import type { AgentGraphNode, HandoffGraphEdge, SessionGraph } from "@/lib/graph/types";
 import type { TraceRepository } from "@/lib/trace/repository";
 
@@ -10,6 +22,7 @@ export type ModelStepResult = {
     toolName: string;
     input: { reason: string };
   }>;
+  usage?: { totalTokens?: number };
 };
 
 export type BatonModelRunner = (input: {
@@ -42,7 +55,14 @@ export async function runBatonLoop(input: {
   conversations: ConversationRepository;
   trace: TraceRepository;
   runModel: BatonModelRunner;
+  limits?: HarnessLimits;
 }): Promise<{ assistantMessage: ChatMessage; activeAgentId: string }> {
+  const limits = input.limits ?? DEFAULT_HARNESS_LIMITS;
+  const conversation = await input.conversations.getById(input.conversationId);
+  if (!conversation) {
+    throw new Error("Conversation not found");
+  }
+
   const existingMessages = await input.conversations.listMessages(
     input.conversationId,
   );
@@ -56,8 +76,24 @@ export async function runBatonLoop(input: {
 
   const transcript = [...existingMessages, userEntry];
   let activeAgent = input.entryAgent;
+  let counters = conversation.counters;
 
   while (true) {
+    const timeoutHit = checkWallClockTimeout(
+      counters.runStartedAt,
+      limits.wallClockTimeoutMs,
+    );
+    if (timeoutHit) {
+      return terminateOnLimitHit({
+        conversationId: input.conversationId,
+        hit: timeoutHit,
+        transcript,
+        conversations: input.conversations,
+        trace: input.trace,
+        activeAgentId: activeAgent.id,
+      });
+    }
+
     const modelMessages = transcript.map((message) => ({
       role: message.role === "assistant" ? ("assistant" as const) : ("user" as const),
       content: message.content,
@@ -71,6 +107,22 @@ export async function runBatonLoop(input: {
       outgoingEdges,
     });
 
+    const tokensUsed = step.usage?.totalTokens ?? 0;
+    counters = incrementTokens(counters, tokensUsed);
+    await input.conversations.update(input.conversationId, { counters });
+
+    const budgetHit = checkTokenBudget(counters.tokensUsed, limits.tokenBudget);
+    if (budgetHit) {
+      return terminateOnLimitHit({
+        conversationId: input.conversationId,
+        hit: budgetHit,
+        transcript,
+        conversations: input.conversations,
+        trace: input.trace,
+        activeAgentId: activeAgent.id,
+      });
+    }
+
     await input.trace.append(input.conversationId, {
       type: "llm_call",
       payload: {
@@ -78,6 +130,7 @@ export async function runBatonLoop(input: {
         model: activeAgent.data.model,
         userMessage: input.userMessage,
         responsePreview: step.text.slice(0, 120),
+        tokensUsed,
       },
     });
 
@@ -104,12 +157,27 @@ export async function runBatonLoop(input: {
       return { assistantMessage: assistantEntry, activeAgentId: activeAgent.id };
     }
 
+    const handoffCapHit = checkHandoffCap(counters.handoffCount, limits.handoffCap);
+    if (handoffCapHit) {
+      return terminateOnLimitHit({
+        conversationId: input.conversationId,
+        hit: handoffCapHit,
+        transcript,
+        conversations: input.conversations,
+        trace: input.trace,
+        activeAgentId: activeAgent.id,
+      });
+    }
+
     const targetAgentId = parseHandoffTarget(handoffCall.toolName);
     const targetAgent = input.graph.nodes.find((node) => node.id === targetAgentId);
 
     if (!targetAgent) {
       throw new Error(`Handoff target Agent not found: ${targetAgentId}`);
     }
+
+    counters = incrementHandoffCount(counters);
+    await input.conversations.update(input.conversationId, { counters });
 
     await input.trace.append(input.conversationId, {
       type: "handoff",

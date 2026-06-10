@@ -44,6 +44,9 @@ export function createGatewayBatonRunner(): BatonModelRunner {
         toolName: call.toolName,
         input: call.input as { reason: string },
       })),
+      usage: result.usage
+        ? { totalTokens: result.usage.totalTokens }
+        : undefined,
     };
   };
 }

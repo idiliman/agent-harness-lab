@@ -74,4 +74,63 @@ describe("runBatonLoop", () => {
     ]);
     expect(events[1]?.payload.toAgentId).toBe(specialist.id);
   });
+
+  it("stops when Handoff cap is reached", async () => {
+    const redis = createMemoryRedis();
+    const conversations = new ConversationRepository(redis, USER_PREFIX);
+    const trace = new TraceRepository(redis, USER_PREFIX);
+
+    const entry = createAgentNode({ x: 0, y: 0 });
+    const specialist = createAgentNode({ x: 200, y: 0 });
+
+    const graph = {
+      nodes: [entry, specialist],
+      edges: [
+        {
+          id: "edge-1",
+          source: entry.id,
+          target: specialist.id,
+          type: "handoff" as const,
+        },
+        {
+          id: "edge-2",
+          source: specialist.id,
+          target: entry.id,
+          type: "handoff" as const,
+        },
+      ],
+    };
+
+    const conversation = await conversations.create("session-1", entry.id);
+    await conversations.update(conversation.id, {
+      counters: {
+        handoffCount: 2,
+        tokensUsed: 0,
+        runStartedAt: new Date().toISOString(),
+      },
+    });
+
+    const result = await runBatonLoop({
+      conversationId: conversation.id,
+      userMessage: "Loop forever",
+      graph,
+      entryAgent: entry,
+      conversations,
+      trace,
+      limits: { handoffCap: 2, tokenBudget: 100_000, wallClockTimeoutMs: 60_000 },
+      runModel: async () => ({
+        text: "",
+        toolCalls: [
+          {
+            toolName: `handoff_to_${specialist.id}`,
+            input: { reason: "Need specialist" },
+          },
+        ],
+      }),
+    });
+
+    expect(result.assistantMessage.content).toContain("Handoff cap");
+    const events = await trace.list(conversation.id);
+    expect(events.some((event) => event.type === "limit_hit")).toBe(true);
+  });
 });

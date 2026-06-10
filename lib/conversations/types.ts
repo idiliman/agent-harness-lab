@@ -1,3 +1,5 @@
+import type { ConversationCounters } from "@/lib/harness/types";
+
 export type ConversationStatus = "active" | "completed";
 
 export type Conversation = {
@@ -5,6 +7,7 @@ export type Conversation = {
   sessionId: string;
   status: ConversationStatus;
   currentAgentId: string | null;
+  counters: ConversationCounters;
   createdAt: string;
 };
 

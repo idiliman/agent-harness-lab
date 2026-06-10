@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createInitialCounters } from "@/lib/harness/defaults";
 import { parseStoredJson } from "@/lib/redis/parse-stored-json";
 import {
   conversationKey,
@@ -29,6 +30,7 @@ export class ConversationRepository {
       sessionId,
       status: "active",
       currentAgentId: entryAgentId,
+      counters: createInitialCounters(),
       createdAt: new Date().toISOString(),
     };
 
@@ -78,7 +80,9 @@ export class ConversationRepository {
 
   async update(
     conversationId: string,
-    patch: Partial<Pick<Conversation, "currentAgentId" | "status">>,
+    patch: Partial<
+      Pick<Conversation, "currentAgentId" | "status" | "counters">
+    >,
   ): Promise<Conversation | null> {
     const conversation = await this.getById(conversationId);
     if (!conversation) {

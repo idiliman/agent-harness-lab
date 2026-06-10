@@ -1,6 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { ConversationRepository } from "@/lib/conversations/repository";
 import type { ChatMessage } from "@/lib/conversations/types";
+import { DEFAULT_HARNESS_LIMITS } from "@/lib/harness/defaults";
+import {
+  incrementTokens,
+  terminateOnLimitHit,
+  type HarnessLimits,
+} from "@/lib/harness/enforce";
+import {
+  checkTokenBudget,
+  checkWallClockTimeout,
+} from "@/lib/harness/limits";
 import type { AgentGraphNode } from "@/lib/graph/types";
 import type { TraceRepository } from "@/lib/trace/repository";
 
@@ -24,10 +34,37 @@ export async function runChatTurn(input: {
   conversations: ConversationRepository;
   trace: TraceRepository;
   runModel: ChatModelRunner;
+  limits?: HarnessLimits;
 }): Promise<{ assistantMessage: ChatMessage; activeAgentId: string }> {
+  const limits = input.limits ?? DEFAULT_HARNESS_LIMITS;
   const conversation = await input.conversations.getById(input.conversationId);
   if (!conversation) {
     throw new ChatTurnError("Conversation not found");
+  }
+
+  let counters = conversation.counters;
+  const timeoutHit = checkWallClockTimeout(
+    counters.runStartedAt,
+    limits.wallClockTimeoutMs,
+  );
+  if (timeoutHit) {
+    const existingMessages = await input.conversations.listMessages(
+      input.conversationId,
+    );
+    const userEntry: ChatMessage = {
+      id: randomUUID(),
+      role: "user",
+      content: input.userMessage,
+      createdAt: new Date().toISOString(),
+    };
+    return terminateOnLimitHit({
+      conversationId: input.conversationId,
+      hit: timeoutHit,
+      transcript: [...existingMessages, userEntry],
+      conversations: input.conversations,
+      trace: input.trace,
+      activeAgentId: conversation.currentAgentId ?? input.agent.id,
+    });
   }
 
   const activeAgentId = conversation.currentAgentId ?? input.agent.id;
@@ -53,6 +90,22 @@ export async function runChatTurn(input: {
     messages: modelMessages,
   });
 
+  const tokensUsed = result.usage?.totalTokens ?? 0;
+  counters = incrementTokens(counters, tokensUsed);
+  await input.conversations.update(input.conversationId, { counters });
+
+  const budgetHit = checkTokenBudget(counters.tokensUsed, limits.tokenBudget);
+  if (budgetHit) {
+    return terminateOnLimitHit({
+      conversationId: input.conversationId,
+      hit: budgetHit,
+      transcript: [...existingMessages, userEntry],
+      conversations: input.conversations,
+      trace: input.trace,
+      activeAgentId,
+    });
+  }
+
   const assistantEntry: ChatMessage = {
     id: randomUUID(),
     role: "assistant",
@@ -71,7 +124,7 @@ export async function runChatTurn(input: {
     payload: {
       agentId: activeAgentId,
       model: input.agent.data.model,
-      inputTokens: result.usage?.totalTokens ?? null,
+      inputTokens: tokensUsed,
       userMessage: input.userMessage,
       responsePreview: result.text.slice(0, 120),
     },
