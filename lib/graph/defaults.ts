@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { AgentGraphNode, AgentNodeData, SessionGraph } from "./types";
 import { DEFAULT_MODEL } from "./types";
 
@@ -18,7 +17,7 @@ export function createDefaultAgentData(label = "Agent"): AgentNodeData {
 
 export function createAgentNode(position: { x: number; y: number }): AgentGraphNode {
   return {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     type: "agent",
     position,
     data: createDefaultAgentData(),

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { parseStoredJson } from "@/lib/redis/parse-stored-json";
 import {
   conversationKey,
   conversationMessagesKey,
@@ -72,7 +73,7 @@ export class ConversationRepository {
       return null;
     }
 
-    return JSON.parse(raw) as Conversation;
+    return parseStoredJson<Conversation>(raw);
   }
 
   async update(
@@ -101,7 +102,7 @@ export class ConversationRepository {
       return [];
     }
 
-    return JSON.parse(raw) as ChatMessage[];
+    return parseStoredJson<ChatMessage[]>(raw);
   }
 
   async saveMessages(

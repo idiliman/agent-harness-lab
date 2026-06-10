@@ -37,6 +37,6 @@ export const DEFAULT_MODEL = "openai/gpt-4o-mini";
 export const GATEWAY_MODELS = [
   "openai/gpt-4o-mini",
   "openai/gpt-4o",
-  "anthropic/claude-sonnet-4-20250514",
-  "google/gemini-2.0-flash",
+  "anthropic/claude-sonnet-4.6",
+  "google/gemini-2.5-flash",
 ] as const;

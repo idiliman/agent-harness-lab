@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { parseStoredJson } from "@/lib/redis/parse-stored-json";
 import { sessionIndexKey, sessionKey } from "@/lib/redis/keyspace";
 import type { CreateSessionInput, Session } from "./types";
 
@@ -57,7 +58,7 @@ export class SessionRepository {
       return null;
     }
 
-    return JSON.parse(raw) as Session;
+    return parseStoredJson<Session>(raw);
   }
 
   async update(

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { parseStoredJson } from "@/lib/redis/parse-stored-json";
 import { conversationTraceKey } from "@/lib/redis/keyspace";
 import type { TraceEvent, TraceEventType } from "@/lib/conversations/types";
 
@@ -21,7 +22,7 @@ export class TraceRepository {
       return [];
     }
 
-    return JSON.parse(raw) as TraceEvent[];
+    return parseStoredJson<TraceEvent[]>(raw);
   }
 
   async append(
