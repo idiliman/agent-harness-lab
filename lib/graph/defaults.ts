@@ -31,3 +31,37 @@ export function createAgentNode(position: { x: number; y: number }): AgentGraphN
 export function createEmptyGraph(): SessionGraph {
   return { nodes: [], edges: [] };
 }
+
+export function normalizeAgentNodeData(data: AgentNodeData): AgentNodeData {
+  const defaults = createDefaultAgentData(data.label ?? "Agent");
+
+  return {
+    ...defaults,
+    ...data,
+    tools: { ...defaults.tools, ...data.tools },
+    guardrails: {
+      ...defaults.guardrails,
+      ...(data.guardrails ?? {}),
+      input: data.guardrails?.input ?? defaults.guardrails.input,
+      output: data.guardrails?.output ?? defaults.guardrails.output,
+      llmJudge: {
+        ...defaults.guardrails.llmJudge,
+        ...(data.guardrails?.llmJudge ?? {}),
+      },
+    },
+    retryPolicy: {
+      ...defaults.retryPolicy,
+      ...(data.retryPolicy ?? {}),
+    },
+  };
+}
+
+export function normalizeSessionGraph(graph: SessionGraph): SessionGraph {
+  return {
+    nodes: graph.nodes.map((node) => ({
+      ...node,
+      data: normalizeAgentNodeData(node.data),
+    })),
+    edges: graph.edges,
+  };
+}

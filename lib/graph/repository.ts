@@ -1,6 +1,6 @@
 import { parseStoredJson } from "@/lib/redis/parse-stored-json";
 import { sessionGraphKey } from "@/lib/redis/keyspace";
-import { createEmptyGraph } from "./defaults";
+import { createEmptyGraph, normalizeSessionGraph } from "./defaults";
 import type { SessionGraph } from "./types";
 
 type GraphRedis = {
@@ -20,7 +20,7 @@ export class GraphRepository {
       return createEmptyGraph();
     }
 
-    return parseStoredJson<SessionGraph>(raw);
+    return normalizeSessionGraph(parseStoredJson<SessionGraph>(raw));
   }
 
   async save(sessionId: string, graph: SessionGraph): Promise<void> {

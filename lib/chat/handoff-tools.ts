@@ -5,7 +5,7 @@ import type { AgentGraphNode, HandoffGraphEdge } from "@/lib/graph/types";
 import type { TraceRepository } from "@/lib/trace/repository";
 import { withRetry } from "@/lib/harness/with-retry";
 import { buildCatalogToolSet } from "./catalog-tools";
-import type { BatonModelRunner } from "./handoff-loop";
+import { readHandoffReason, type BatonModelRunner } from "./handoff-loop";
 import { traceCatalogToolCalls } from "./trace-tool-calls";
 
 const handoffInputSchema = z.object({
@@ -92,7 +92,7 @@ export function createGatewayBatonRunner(input: {
         ? [
             {
               toolName: handoffCall.toolName,
-              input: handoffCall.input as { reason: string },
+              input: { reason: readHandoffReason(handoffCall.input) },
             },
           ]
         : [],

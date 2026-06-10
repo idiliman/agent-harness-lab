@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createMemoryRedis } from "@/lib/redis/memory-store";
+import { sessionGraphKey } from "@/lib/redis/keyspace";
+import { DEFAULT_AGENT_GUARDRAILS } from "@/lib/guardrails/defaults";
+import { DEFAULT_RETRY_POLICY } from "@/lib/harness/retry-policy";
 import { createAgentNode } from "./defaults";
 import { GraphRepository } from "./repository";
 
@@ -25,6 +28,24 @@ describe("GraphRepository", () => {
 
     expect(graph.nodes).toEqual([node]);
     expect(graph.edges).toEqual([]);
+  });
+
+  it("fills missing guardrails and retry policy on legacy nodes", async () => {
+    const redis = createMemoryRedis();
+    const repository = new GraphRepository(redis, USER_PREFIX);
+    const legacyNode = createAgentNode({ x: 0, y: 0 });
+    delete (legacyNode.data as { guardrails?: unknown }).guardrails;
+    delete (legacyNode.data as { retryPolicy?: unknown }).retryPolicy;
+
+    await redis.set(
+      sessionGraphKey(USER_PREFIX, SESSION_ID),
+      JSON.stringify({ nodes: [legacyNode], edges: [] }),
+    );
+
+    const graph = await repository.get(SESSION_ID);
+
+    expect(graph.nodes[0]?.data.guardrails).toEqual(DEFAULT_AGENT_GUARDRAILS);
+    expect(graph.nodes[0]?.data.retryPolicy).toEqual(DEFAULT_RETRY_POLICY);
   });
 
   it("round-trips edges in the graph blob", async () => {
