@@ -1,8 +1,11 @@
-import { generateText, tool } from "ai";
+import { generateText, stepCountIs, tool } from "ai";
 import { gateway } from "@ai-sdk/gateway";
 import { z } from "zod";
 import type { AgentGraphNode, HandoffGraphEdge } from "@/lib/graph/types";
+import type { TraceRepository } from "@/lib/trace/repository";
+import { buildCatalogToolSet } from "./catalog-tools";
 import type { BatonModelRunner } from "./handoff-loop";
+import { traceCatalogToolCalls } from "./trace-tool-calls";
 
 const handoffInputSchema = z.object({
   reason: z.string().min(1),
@@ -29,21 +32,61 @@ export function buildHandoffToolSet(
   return tools;
 }
 
-export function createGatewayBatonRunner(): BatonModelRunner {
+export function buildAgentToolSet(
+  agent: AgentGraphNode,
+  outgoingEdges: HandoffGraphEdge[],
+  nodes: AgentGraphNode[],
+) {
+  return {
+    ...buildCatalogToolSet(agent.data.tools),
+    ...buildHandoffToolSet(outgoingEdges, nodes),
+  };
+}
+
+export function createGatewayBatonRunner(input: {
+  trace: TraceRepository;
+  conversationId: string;
+}): BatonModelRunner {
   return async ({ agent, nodes, messages, outgoingEdges }) => {
     const result = await generateText({
       model: gateway(agent.data.model),
       system: agent.data.prompt,
       messages,
-      tools: buildHandoffToolSet(outgoingEdges, nodes),
+      tools: buildAgentToolSet(agent, outgoingEdges, nodes),
+      stopWhen: stepCountIs(agent.data.stepLimit),
+      onStepFinish: async ({ toolCalls, toolResults }) => {
+        await traceCatalogToolCalls({
+          trace: input.trace,
+          conversationId: input.conversationId,
+          agentId: agent.id,
+          toolCalls: toolCalls.map((call) => ({
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            input: call.input,
+          })),
+          toolResults: toolResults.map((entry) => ({
+            toolCallId: entry.toolCallId,
+            output: entry.output,
+          })),
+        });
+      },
     });
+
+    const allToolCalls = result.steps.flatMap((step) => step.toolCalls);
+    const handoffCall = allToolCalls.find((call) =>
+      call.toolName.startsWith("handoff_to_"),
+    );
 
     return {
       text: result.text,
-      toolCalls: result.toolCalls.map((call) => ({
-        toolName: call.toolName,
-        input: call.input as { reason: string },
-      })),
+      toolCalls: handoffCall
+        ? [
+            {
+              toolName: handoffCall.toolName,
+              input: handoffCall.input as { reason: string },
+            },
+          ]
+        : [],
       usage: result.usage
         ? { totalTokens: result.usage.totalTokens }
         : undefined,

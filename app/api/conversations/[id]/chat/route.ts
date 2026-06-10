@@ -2,14 +2,17 @@ import {
   convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
+  stepCountIs,
   streamText,
   type UIMessage,
 } from "ai";
 import { gateway } from "@ai-sdk/gateway";
 import { NextResponse } from "next/server";
+import { buildCatalogToolSet } from "@/lib/chat/catalog-tools";
 import { createGatewayBatonRunner } from "@/lib/chat/handoff-tools";
 import { runBatonLoop } from "@/lib/chat/handoff-loop";
 import { runChatTurn } from "@/lib/chat/run-turn";
+import { traceCatalogToolCalls } from "@/lib/chat/trace-tool-calls";
 import { createConversationRepository } from "@/lib/conversations/service";
 import { createGraphRepository } from "@/lib/graph/service";
 import { createSessionRepository } from "@/lib/sessions/service";
@@ -108,7 +111,7 @@ export async function POST(request: Request, context: RouteContext) {
             entryAgent,
             conversations,
             trace,
-            runModel: createGatewayBatonRunner(),
+            runModel: createGatewayBatonRunner({ trace, conversationId }),
           });
 
           const textPartId = crypto.randomUUID();
@@ -134,6 +137,24 @@ export async function POST(request: Request, context: RouteContext) {
       model: gateway(entryAgent.data.model),
       system: entryAgent.data.prompt,
       messages: await convertToModelMessages(uiMessages),
+      tools: buildCatalogToolSet(entryAgent.data.tools),
+      stopWhen: stepCountIs(entryAgent.data.stepLimit),
+      onStepFinish: async ({ toolCalls, toolResults }) => {
+        await traceCatalogToolCalls({
+          trace,
+          conversationId,
+          agentId: entryAgent.id,
+          toolCalls: toolCalls.map((call) => ({
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            input: call.input,
+          })),
+          toolResults: toolResults.map((entry) => ({
+            toolCallId: entry.toolCallId,
+            output: entry.output,
+          })),
+        });
+      },
       onFinish: async ({ text, usage }) => {
         const existingMessages = await conversations.listMessages(conversationId);
         const { randomUUID } = await import("node:crypto");
