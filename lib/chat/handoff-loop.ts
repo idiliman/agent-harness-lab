@@ -13,6 +13,10 @@ import {
   checkTokenBudget,
   checkWallClockTimeout,
 } from "@/lib/harness/limits";
+import {
+  applyContextFilter,
+  describeContextPolicy,
+} from "@/lib/harness/apply-context-filter";
 import type { AgentGraphNode, HandoffGraphEdge, SessionGraph } from "@/lib/graph/types";
 import type { TraceRepository } from "@/lib/trace/repository";
 import { blockOnInputGuardrail, blockOnOutputGuardrail } from "@/lib/guardrails/block";
@@ -75,7 +79,7 @@ export async function runBatonLoop(input: {
     createdAt: new Date().toISOString(),
   };
 
-  const transcript = [...existingMessages, userEntry];
+  let transcript = [...existingMessages, userEntry];
   let activeAgent = input.entryAgent;
   let counters = conversation.counters;
 
@@ -201,6 +205,14 @@ export async function runBatonLoop(input: {
       throw new Error(`Handoff target Agent not found: ${targetAgentId}`);
     }
 
+    const handoffEdge = outgoingEdges.find((edge) => edge.target === targetAgent.id);
+    const contextFilter = handoffEdge?.contextFilter ?? { mode: "full_history" as const };
+    transcript = applyContextFilter(
+      transcript,
+      contextFilter,
+      handoffCall.input.reason,
+    );
+
     counters = incrementHandoffCount(counters);
     await input.conversations.update(input.conversationId, { counters });
 
@@ -210,7 +222,8 @@ export async function runBatonLoop(input: {
         fromAgentId: activeAgent.id,
         toAgentId: targetAgent.id,
         reason: handoffCall.input.reason,
-        contextPolicy: "full_history",
+        contextPolicy: describeContextPolicy(contextFilter),
+        contextFilter: contextFilter.mode,
       },
     });
 

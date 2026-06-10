@@ -1,4 +1,5 @@
 import type { AgentGuardrails } from "@/lib/guardrails/types";
+import type { ContextFilter } from "@/lib/harness/context-filter";
 
 export type ToolToggles = {
   webSearch: boolean;
@@ -28,6 +29,7 @@ export type HandoffGraphEdge = {
   source: string;
   target: string;
   type: "handoff";
+  contextFilter?: ContextFilter;
 };
 
 export type SessionGraph = {

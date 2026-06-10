@@ -18,6 +18,7 @@ import "@xyflow/react/dist/style.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentNode } from "@/components/agent-node";
 import { AgentSettingsPanel } from "@/components/agent-settings-panel";
+import { EdgeContextFilterPanel } from "@/components/edge-context-filter-panel";
 import { ConversationPanel } from "@/components/conversation-panel";
 import { createAgentNode } from "@/lib/graph/defaults";
 import { applyEntryAgentMarker } from "@/lib/graph/entry-agent";
@@ -48,6 +49,7 @@ function toFlowEdges(edges: HandoffGraphEdge[]): Edge[] {
     type: "smoothstep",
     animated: false,
     label: "Handoff",
+    data: { contextFilter: edge.contextFilter },
   }));
 }
 
@@ -68,6 +70,8 @@ function fromFlowState(
       source: edge.source,
       target: edge.target,
       type: "handoff",
+      contextFilter: (edge.data as { contextFilter?: HandoffGraphEdge["contextFilter"] })
+        ?.contextFilter,
     })),
   };
 
@@ -82,11 +86,17 @@ export function SessionWorkspace({
   const [edges, setEdges] = useState<Edge[]>([]);
   const [entryAgentId, setEntryAgentId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">(
     "idle",
   );
   const [loading, setLoading] = useState(true);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const selectedEdge = useMemo(
+    () => edges.find((edge) => edge.id === selectedEdgeId) ?? null,
+    [edges, selectedEdgeId],
+  );
 
   const selectedNode = useMemo(
     () => nodes.find((node) => node.id === selectedNodeId) ?? null,
@@ -205,6 +215,25 @@ export function SessionWorkspace({
 
   function handleNodeClick(_event: React.MouseEvent, node: Node) {
     setSelectedNodeId(node.id);
+    setSelectedEdgeId(null);
+  }
+
+  function handleEdgeClick(_event: React.MouseEvent, edge: Edge) {
+    setSelectedEdgeId(edge.id);
+    setSelectedNodeId(null);
+  }
+
+  function handleEdgeChange(updatedEdge: HandoffGraphEdge) {
+    const nextEdges = edges.map((edge) =>
+      edge.id === updatedEdge.id
+        ? {
+            ...edge,
+            data: { contextFilter: updatedEdge.contextFilter },
+          }
+        : edge,
+    );
+    setEdges(nextEdges);
+    scheduleSave(nodes, nextEdges, entryAgentId);
   }
 
   function handleAgentChange(updatedNode: AgentGraphNode) {
@@ -297,6 +326,7 @@ export function SessionWorkspace({
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             onNodeClick={handleNodeClick}
+            onEdgeClick={handleEdgeClick}
             nodeTypes={nodeTypes}
             fitView
             className="bg-zinc-50 dark:bg-zinc-950"
@@ -307,7 +337,27 @@ export function SessionWorkspace({
           </ReactFlow>
         </div>
 
-        {selectedNode ? (
+        {selectedEdge ? (
+          <EdgeContextFilterPanel
+            edge={{
+              id: selectedEdge.id,
+              source: selectedEdge.source,
+              target: selectedEdge.target,
+              type: "handoff",
+              contextFilter: (
+                selectedEdge.data as { contextFilter?: HandoffGraphEdge["contextFilter"] }
+              )?.contextFilter,
+            }}
+            sourceLabel={
+              agentLabels[selectedEdge.source] ?? selectedEdge.source
+            }
+            targetLabel={
+              agentLabels[selectedEdge.target] ?? selectedEdge.target
+            }
+            onChange={handleEdgeChange}
+            onClose={() => setSelectedEdgeId(null)}
+          />
+        ) : selectedNode ? (
           <AgentSettingsPanel
             node={{
               id: selectedNode.id,
