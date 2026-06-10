@@ -3,6 +3,7 @@ import { gateway } from "@ai-sdk/gateway";
 import { z } from "zod";
 import type { AgentGraphNode, HandoffGraphEdge } from "@/lib/graph/types";
 import type { TraceRepository } from "@/lib/trace/repository";
+import { withRetry } from "@/lib/harness/with-retry";
 import { buildCatalogToolSet } from "./catalog-tools";
 import type { BatonModelRunner } from "./handoff-loop";
 import { traceCatalogToolCalls } from "./trace-tool-calls";
@@ -48,28 +49,36 @@ export function createGatewayBatonRunner(input: {
   conversationId: string;
 }): BatonModelRunner {
   return async ({ agent, nodes, messages, outgoingEdges }) => {
-    const result = await generateText({
-      model: gateway(agent.data.model),
-      system: agent.data.prompt,
-      messages,
-      tools: buildAgentToolSet(agent, outgoingEdges, nodes),
-      stopWhen: stepCountIs(agent.data.stepLimit),
-      onStepFinish: async ({ toolCalls, toolResults }) => {
-        await traceCatalogToolCalls({
-          trace: input.trace,
-          conversationId: input.conversationId,
-          agentId: agent.id,
-          toolCalls: toolCalls.map((call) => ({
-            toolCallId: call.toolCallId,
-            toolName: call.toolName,
-            input: call.input,
-          })),
-          toolResults: toolResults.map((entry) => ({
-            toolCallId: entry.toolCallId,
-            output: entry.output,
-          })),
-        });
-      },
+    const result = await withRetry({
+      operation: "llm_call",
+      policy: agent.data.retryPolicy,
+      trace: input.trace,
+      conversationId: input.conversationId,
+      agentId: agent.id,
+      run: async () =>
+        generateText({
+          model: gateway(agent.data.model),
+          system: agent.data.prompt,
+          messages,
+          tools: buildAgentToolSet(agent, outgoingEdges, nodes),
+          stopWhen: stepCountIs(agent.data.stepLimit),
+          onStepFinish: async ({ toolCalls, toolResults }) => {
+            await traceCatalogToolCalls({
+              trace: input.trace,
+              conversationId: input.conversationId,
+              agentId: agent.id,
+              toolCalls: toolCalls.map((call) => ({
+                toolCallId: call.toolCallId,
+                toolName: call.toolName,
+                input: call.input,
+              })),
+              toolResults: toolResults.map((entry) => ({
+                toolCallId: entry.toolCallId,
+                output: entry.output,
+              })),
+            });
+          },
+        }),
     });
 
     const allToolCalls = result.steps.flatMap((step) => step.toolCalls);

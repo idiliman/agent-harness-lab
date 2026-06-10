@@ -1,5 +1,6 @@
 import type { AgentGuardrails } from "@/lib/guardrails/types";
 import type { ContextFilter } from "@/lib/harness/context-filter";
+import type { RetryPolicy } from "@/lib/harness/retry-policy";
 
 export type ToolToggles = {
   webSearch: boolean;
@@ -14,6 +15,7 @@ export type AgentNodeData = {
   tools: ToolToggles;
   stepLimit: number;
   guardrails: AgentGuardrails;
+  retryPolicy: RetryPolicy;
   isEntryAgent?: boolean;
 };
 

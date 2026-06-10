@@ -13,6 +13,7 @@ import { createGatewayBatonRunner } from "@/lib/chat/handoff-tools";
 import { runBatonLoop } from "@/lib/chat/handoff-loop";
 import { runChatTurn } from "@/lib/chat/run-turn";
 import { traceCatalogToolCalls } from "@/lib/chat/trace-tool-calls";
+import { RetryExhaustedError } from "@/lib/harness/retry-policy";
 import { createConversationRepository } from "@/lib/conversations/service";
 import { createGraphRepository } from "@/lib/graph/service";
 import { createSessionRepository } from "@/lib/sessions/service";
@@ -206,6 +207,15 @@ export async function POST(request: Request, context: RouteContext) {
       },
     });
   } catch (error) {
+    if (error instanceof RetryExhaustedError) {
+      return NextResponse.json(
+        {
+          error: `Retry attempts exhausted for ${error.operation}: ${error.message}`,
+        },
+        { status: 503 },
+      );
+    }
+
     const message = error instanceof Error ? error.message : "Chat failed";
     return NextResponse.json({ error: message }, { status: 500 });
   }
